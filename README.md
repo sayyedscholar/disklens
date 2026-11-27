@@ -78,10 +78,12 @@ Both scripts download the right binary for your CPU, verify its SHA-256 and put
 
 ### With Python (3.9+)
 
+DiskLens is not on PyPI yet, so install it straight from GitHub:
+
 ```sh
-pipx install disklens        # isolated, recommended
-uv tool install disklens    # or with uv
-pip install --user disklens  # or plain pip
+pipx install git+https://github.com/sayyedscholar/disklens   # isolated, recommended
+uv tool install git+https://github.com/sayyedscholar/disklens
+pip install --user git+https://github.com/sayyedscholar/disklens
 ```
 
 ### From source
@@ -89,7 +91,8 @@ pip install --user disklens  # or plain pip
 ```sh
 git clone https://github.com/sayyedscholar/disklens
 cd disklens
-pip install -e .
+pip install -e ".[dev]"
+python -m pytest
 ```
 
 ## Usage
@@ -209,7 +212,7 @@ twice.
 ## Development
 
 ```sh
-pip install -e . pytest
+pip install -e ".[dev]"
 python -m pytest
 python -m disklens scan .
 ```

@@ -142,7 +142,7 @@ def _safe_total(items):
     return total
 
 
-def _summary(items, total, sc, elapsed, st, out):
+def _summary(items, total, sc, elapsed, st, out, show_safe=False):
     count = sum(1 for _ in S.tree_walk(items))
     line = "  %s in %d entr%s" % (st.bold(human(total)), count, "y" if count == 1 else "ies")
     if sc.files:
@@ -153,8 +153,8 @@ def _summary(items, total, sc, elapsed, st, out):
     if sc.cancelled:
         line += sep() + "stopped early"
     out.write("\n" + line + "\n")
-    safe_total = _safe_total(items)
-    if safe_total:
+    safe_total = _safe_total(items) if show_safe else 0
+    if safe_total and safe_total != total:
         out.write("  %s labelled safe\n" % st.green(human(safe_total)))
 
 
@@ -225,7 +225,7 @@ def cmd_scan(a, st, out, uni):
         return 0
     out.write(_header(g, st, uni) + "\n")
     _render_group(items, 0, total, g, st, uni, out)
-    _summary(items, total, sc, elapsed, st, out)
+    _summary(items, total, sc, elapsed, st, out, show_safe=True)
     return 0
 
 
@@ -239,6 +239,8 @@ def cmd_apps(a, st, out, uni):
             items = S.app_totals(sc)
             if a.level:
                 items = _filter_level(items, a.level)
+            found = len(items)
+            items = _top(items, a.top)
     finally:
         _ACTIVE = None
     elapsed = time.time() - started
@@ -257,8 +259,27 @@ def cmd_apps(a, st, out, uni):
     out.write(_header(g, st, uni) + "\n")
     _render_group(items, 0, total, g, st, uni, out)
     _summary(items, total, sc, elapsed, st, out)
-    out.write(st.dim("  Press a name to see its folders in the web view: disklens web\n"))
+    if found > len(items):
+        out.write(st.dim("  top %d of %d apps%sraise --top to see more\n" % (len(items), found, sep())))
+    out.write(st.dim("  disklens web expands any app into its folders\n"))
     return 0
+
+
+def _top(items, n):
+    if n and n > 0 and len(items) > n:
+        return items[:n]
+    return items
+
+
+def _short_path(path):
+    """A readable label for a folder that may live anywhere under the home folder."""
+    try:
+        rel = os.path.relpath(path, S.HOME)
+    except ValueError:
+        return path
+    if rel.startswith("..") or os.path.isabs(rel):
+        return path
+    return rel.replace(os.sep, "/")
 
 
 def cmd_reclaim(a, st, out, uni):
@@ -266,11 +287,16 @@ def cmd_reclaim(a, st, out, uni):
     global _ACTIVE
     _ACTIVE = sc
     started = time.time()
+    floor = parse_size(a.min_size)
+    if a.min_size is None:
+        floor = 1024 * 1024  # a megabyte of noise is not worth a line
     try:
         with Progress(sc, enabled=not a.no_progress and not a.json):
-            items = S.find_reclaimable(S.reclaim_roots(), sc, parse_size(a.min_size))
+            items = S.find_reclaimable(S.reclaim_roots(), sc, floor)
             if a.level and a.level != SAFE:
                 items = _filter_level(items, a.level)
+            found = len(items)
+            items = _top(items, a.top)
     finally:
         _ACTIVE = None
     elapsed = time.time() - started
@@ -286,9 +312,13 @@ def cmd_reclaim(a, st, out, uni):
     if not items:
         out.write("  Nothing found. Your disk is tidy.\n")
         return 0
+    for item in items:
+        item["name"] = _short_path(item["path"])
     out.write(_header(g, st, uni) + "\n")
     _render_group(items, 0, total, g, st, uni, out)
-    _summary(items, total, sc, elapsed, st, out)
+    _summary(items, total, sc, elapsed, st, out, show_safe=True)
+    if found > len(items):
+        out.write(st.dim("  top %d of %d folders%sraise --top to see more\n" % (len(items), found, sep())))
     out.write(st.dim("  Nothing was deleted. Remove these yourself, or let the owning app rebuild them.\n"))
     return 0
 
@@ -365,7 +395,7 @@ def build_parser():
     common.add_argument("--no-progress", action="store_true", default=argparse.SUPPRESS,
                         help="hide the live progress line")
     common.add_argument("--top", type=int, default=argparse.SUPPRESS, metavar="N",
-                        help="show at most N entries per level (default 20)")
+                        help="show at most N entries (default 20)")
     common.add_argument("--min-size", default=argparse.SUPPRESS, metavar="SIZE",
                         help="hide entries smaller than SIZE, e.g. 100M")
 

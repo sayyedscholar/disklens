@@ -22,15 +22,15 @@ $ disklens reclaim
 
 Reclaimable  ·  cache, temp and log folders found under your home and temp
 
-     SIZE                          LEVEL    NAME
-  3.41 GB  ████████████████  100%  safe     AppData/Local/Temp
-  1.02 GB  ████████░░░░░░░░   30%  safe     AppData/Local/Google/Chrome/User Data/Default/Cache
- 684.0 MB  █████░░░░░░░░░░░   20%  safe     AppData/Local/Microsoft/Edge/User Data/Default/Cache
- 231.4 MB  ██░░░░░░░░░░░░░░    7%  safe     AppData/Local/pip/cache
-  92.1 MB  █░░░░░░░░░░░░░░░    3%  safe     .cache/puppeteer
+     SIZE                          LEVEL    NAME                            WHY
+  2.81 GB  ████████████████   39%  safe     .cache/                         User cache. Rebuilt on …
+  1.45 GB  ████████░░░░░░░░   20%  safe     AppData/Local/Temp/             Temp files. Running app…
+  1.13 GB  ██████░░░░░░░░░░   16%  safe     AppData/Local/Pub/Cache/        Cache. Rebuilt automati…
+  1.06 GB  ██████░░░░░░░░░░   15%  safe     AppData/Local/NetBeans/Cache/   Cache. Rebuilt automati…
+ 750.2 MB  ████░░░░░░░░░░░░   10%  safe     AppData/Local/uv/cache/         Cache. Rebuilt automati…
 
-  6.12 GB in 41 entries  ·  918,204 files  ·  0.8s
-  6.12 GB labelled safe
+  7.18 GB in 5 entries  ·  217,026 files  ·  18.2s
+  top 5 of 233 folders  ·  raise --top to see more
   Nothing was deleted. Remove these yourself, or let the owning app rebuild them.
 ```
 
@@ -109,6 +109,9 @@ COMMAND
 Options that work with every command: `--json`, `--top N`, `--min-size SIZE`,
 `--no-color`, `--no-progress`, `--level {safe,caution,review,keep}`.
 
+`scan` defaults to your home folder, one level deep, 20 rows. `reclaim` hides
+folders under 1 MB unless you pass `--min-size 0`.
+
 ### Examples
 
 ```sh
@@ -117,6 +120,7 @@ disklens scan C:\ --depth 2     # two levels deep
 disklens scan . --dirs-only     # folders only
 disklens scan ~/Videos --depth 0   # just the total size
 disklens reclaim --top 10       # what you can actually free
+disklens reclaim --min-size 0   # include folders under 1 MB too
 disklens apps                   # which app is the space hog
 disklens drives                 # free space per volume
 disklens rules ~/.cache         # why is this labelled safe?

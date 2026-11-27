@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2
+
+- `--top` and `--min-size` are listed only on the commands that use them, so
+  `disklens drives --help` no longer advertises filters that do nothing.
+- `--top`/`--min-size` still work before the command (`disklens --top 5 scan .`).
+- Tests for the new limits and for global options.
+
 ## 1.0.1
 
 - `reclaim` and `apps` now honour `--top` (they used to print every entry).

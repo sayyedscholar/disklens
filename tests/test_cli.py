@@ -1,6 +1,9 @@
 import json
+import os
 
+from disklens import scan as S
 from disklens.cli import main
+from disklens.rules import KEEP, REVIEW, SAFE
 
 
 def run(argv, capsys):
@@ -82,3 +85,48 @@ def test_reclaim_json_on_tmp_tree(tmp_path, capsys):
     assert code == 0
     data = json.loads(out)
     assert data["total"] >= 512
+
+
+def test_apps_top_limits_rows(tmp_path, capsys, monkeypatch):
+    for name, size in (("A", 300), ("B", 200), ("C", 100)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "x.bin").write_bytes(b"x" * size)
+    monkeypatch.setattr(S, "app_roots", lambda: [str(tmp_path)])
+
+    code, out, _ = run(["apps", "--top", "2", "--json"], capsys)
+    assert code == 0
+    assert [i["name"] for i in json.loads(out)["items"]] == ["A", "B"]
+
+
+def test_reclaim_top_limits_rows(tmp_path, capsys, monkeypatch):
+    root = tmp_path / "proj"
+    for i in range(3):
+        (root / ("c%d" % i) / "cache").mkdir(parents=True)
+        (root / ("c%d" % i) / "cache" / "blob").write_bytes(b"x" * (1000 * (i + 1)))
+
+    def fake(path):
+        base = os.path.basename(str(path))
+        if base == "cache":
+            return SAFE, "cache"
+        if str(path) == str(root):
+            return KEEP, "test root"
+        return REVIEW, "unknown"
+
+    monkeypatch.setattr(S, "reclaim_roots", lambda: [str(root)])
+    monkeypatch.setattr(S, "classify", fake)
+
+    code, out, _ = run(["reclaim", "--top", "2", "--min-size", "0", "--json"], capsys)
+    assert code == 0
+    items = json.loads(out)["items"]
+    assert len(items) == 2
+    assert items[0]["size"] == 3000
+
+
+def test_global_top_before_command(tmp_path, capsys):
+    for name, size in (("a", 300), ("b", 100)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "x.bin").write_bytes(b"x" * size)
+
+    code, out, _ = run(["--top", "1", "scan", str(tmp_path), "--json"], capsys)
+    assert code == 0
+    assert len(json.loads(out)["items"]) == 1

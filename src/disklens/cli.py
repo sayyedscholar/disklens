@@ -394,14 +394,16 @@ def build_parser():
                         help="disable ANSI colours")
     common.add_argument("--no-progress", action="store_true", default=argparse.SUPPRESS,
                         help="hide the live progress line")
-    common.add_argument("--top", type=int, default=argparse.SUPPRESS, metavar="N",
-                        help="show at most N entries (default 20)")
-    common.add_argument("--min-size", default=argparse.SUPPRESS, metavar="SIZE",
-                        help="hide entries smaller than SIZE, e.g. 100M")
+
+    filters = argparse.ArgumentParser(add_help=False)
+    filters.add_argument("--top", type=int, default=argparse.SUPPRESS, metavar="N",
+                         help="show at most N entries (default 20)")
+    filters.add_argument("--min-size", default=argparse.SUPPRESS, metavar="SIZE",
+                         help="hide entries smaller than SIZE, e.g. 100M")
 
     ap = argparse.ArgumentParser(
         prog="disklens",
-        parents=[common],
+        parents=[common, filters],
         description="See where your disk space goes, and what is safe to clean. Read-only.",
         epilog="Examples:\n"
                "  disklens                          scan your home folder\n"
@@ -415,7 +417,7 @@ def build_parser():
 
     sub = ap.add_subparsers(dest="cmd", metavar="COMMAND")
 
-    p = sub.add_parser("scan", parents=[common], help="what takes space in a folder")
+    p = sub.add_parser("scan", parents=[common, filters], help="what takes space in a folder")
     p.add_argument("path", nargs="?", default=None, help="folder to scan (default: your home folder)")
     p.add_argument("-d", "--depth", type=int, default=1, metavar="N",
                    help="levels to descend; 0 = total only (default 1)")
@@ -424,11 +426,11 @@ def build_parser():
     p.add_argument("--level", choices=LEVELS, help="only show entries with this label")
     p.set_defaults(func=cmd_scan)
 
-    p = sub.add_parser("apps", parents=[common], help="total size per app")
+    p = sub.add_parser("apps", parents=[common, filters], help="total size per app")
     p.add_argument("--level", choices=LEVELS, help="only show apps with this label")
     p.set_defaults(func=cmd_apps)
 
-    p = sub.add_parser("reclaim", aliases=["safe"], parents=[common],
+    p = sub.add_parser("reclaim", aliases=["safe"], parents=[common, filters],
                        help="cache, temp and log folders you can clear")
     p.add_argument("--level", choices=LEVELS, help="only show entries with this label")
     p.set_defaults(func=cmd_reclaim)

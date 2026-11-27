@@ -106,8 +106,9 @@ COMMAND
   web            browser dashboard on localhost (optional)
 ```
 
-Options that work with every command: `--json`, `--top N`, `--min-size SIZE`,
-`--no-color`, `--no-progress`, `--level {safe,caution,review,keep}`.
+Every command accepts `--json`, `--no-color` and `--no-progress`. `scan`, `apps`
+and `reclaim` also accept `--top N`, `--min-size SIZE` and
+`--level {safe,caution,review,keep}`.
 
 `scan` defaults to your home folder, one level deep, 20 rows. `reclaim` hides
 folders under 1 MB unless you pass `--min-size 0`.

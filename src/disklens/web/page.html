@@ -72,10 +72,14 @@ button:disabled{opacity:.5;cursor:default}
 .part{margin-left:22px;background:var(--soft)}
 .empty{padding:30px 0;color:var(--mute);text-align:center}
 .note{font-size:12.5px;color:var(--mute);margin-top:16px}
+button.danger{color:var(--keep);border-color:var(--keep);background:transparent}
+button.danger:hover{background:var(--keep-bg)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.28);max-width:90vw;z-index:50}
+#toast.bad{background:var(--keep);color:#fff}
 @media(max-width:700px){.item{grid-template-columns:1fr 80px 70px}.barw,.item .acts{display:none}}
 </style></head><body><main>
 <h1>DiskLens</h1>
-<p class="sub">Shows where space goes. Labels what looks safe to clean. <b>Deletes nothing.</b> <span id="ver" style="opacity:.6"></span></p>
+<p class="sub">Shows where space goes. Labels what looks safe to clean. <b>Moves nothing unless you press Trash.</b> <span id="ver" style="opacity:.6"></span></p>
 <div class="drives" id="drives"></div>
 <div class="tabs" role="tablist">
 <button class="tab" role="tab" data-m="folders" aria-selected="true">Folders</button>
@@ -106,13 +110,14 @@ button:disabled{opacity:.5;cursor:default}
 <button id="copysafe" title="Copy the paths of every safe row">Copy safe paths</button>
 </div>
 <div id="list"><div class="empty">Pick a tab and scan.</div></div>
-<p class="note">Labels come from folder-name and location rules, not from opening files. A folder named "cache" inside your own project can still hold your data. Use Reveal to check before deleting. Sizes are file bytes (1 GB = 1024 MB, like Windows). Links and cloud-only files are not counted.</p>
+<p class="note">Labels come from folder-name and location rules, not from opening files. A folder named "cache" inside your own project can still hold your data. Use Reveal to look before you Trash. Trash only appears on folders labelled <b>safe</b>, and it moves them to the Recycle Bin or Trash, where you can put them back. Sizes are file bytes (1 GB = 1024 MB, like Windows). Links and cloud-only files are not counted.</p>
 </div></main>
+<div id="toast" hidden></div>
 <script>
 const $ = s => document.querySelector(s);
 const T = new URLSearchParams(location.search).get('t');
 const api = (p, o = {}) => fetch(p + (p.includes('?') ? '&' : '?') + 't=' + T, {...o, headers: {'Content-Type': 'application/json'}}).then(r => r.json());
-let mode = 'folders', path = '', open = new Set();
+let mode = 'folders', path = '', open = new Set(), PLATFORM = '';
 const S = {folders: {}, apps: {}, safe: {}};   // per tab: {id, last, timer, running}
 const BTN = {folders: '#scan', apps: '#scan-apps', safe: '#scan-safe'};
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -126,6 +131,7 @@ function fmt(b) {
 
 async function init() {
   const info = await api('/api/info');
+  PLATFORM = info.os || '';
   path = localStorage.getItem('disklens:path') || info.home;
   $('#path').value = path;
   $('#ver').textContent = info.version || '';
@@ -233,9 +239,11 @@ function row(i, max, part) {
     const attr = isApp ? `data-tog="${esc(i.name)}"` : `data-p="${esc(i.path)}"`;
     nm = `<b class="${drill || isApp ? 'drill' : ''}" ${attr}>${esc(i.name)}${i.dir && !isApp ? '/' : ''}</b>`;
   }
+  const canTrash = !isApp && i.dir && i.level === 'safe';
   const acts = isApp ? '' :
     `${i.dir && (part || mode === 'safe') ? `<button data-go="${esc(i.path)}">Open</button>` : ''}` +
-    `<button data-r="${esc(i.path)}">Reveal</button><button data-c="${esc(i.path)}">Copy</button>`;
+    `<button data-r="${esc(i.path)}">Reveal</button><button data-c="${esc(i.path)}">Copy</button>` +
+    `${canTrash ? `<button class="danger" data-x="${esc(i.path)}" data-s="${i.size}">Trash</button>` : ''}`;
   let h = `<div class="item ${part ? 'part' : ''}"><div class="name">${nm}<span class="why">${esc(i.reason)}</span></div>
   <div class="barw"><i style="width:${(100 * i.size / max).toFixed(1)}%"></i></div><div class="size">${fmt(i.size)}</div>
   <div><span class="badge ${i.level}">${i.level}</span></div><div class="acts">${acts}</div></div>`;
@@ -243,11 +251,61 @@ function row(i, max, part) {
   return h;
 }
 
+let toastTimer = null;
+function toast(message, bad) {
+  const t = $('#toast');
+  t.textContent = message;
+  t.className = bad ? 'bad' : '';
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 7000);
+}
+
+function binName() {
+  return PLATFORM === 'darwin' ? 'the Trash' : PLATFORM === 'win32' ? 'the Recycle Bin' : 'the Trash';
+}
+
+function trashRow(btn) {
+  const p = btn.dataset.x;
+  const size = Number(btn.dataset.s) || 0;
+  const bin = binName();
+  const ok = confirm(`Move to ${bin}?\n\n${p}\n\n${fmt(size)}\n\n` +
+    `It is recoverable: restore it from ${bin} if this was a mistake.`);
+  if (!ok) return;
+
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Moving…';
+  api('/api/trash', {method: 'POST', body: JSON.stringify({paths: [p]})}).then(r => {
+    const moved = (r.moved || []).length;
+    if (!moved) {
+      const why = (r.skipped && r.skipped[0] && r.skipped[0].why) || r.error || 'unknown reason';
+      toast('Not moved. ' + why, true);
+      btn.disabled = false;
+      btn.textContent = label;
+      return;
+    }
+    toast(`Moved to ${bin}: ${fmt(size)}`);
+    const d = S[mode].last;
+    if (d) {
+      d.items = (d.items || []).filter(i => i.path !== p);
+      d.total = Math.max(0, (d.total || 0) - size);
+      d.safe_total = Math.max(0, (d.safe_total || 0) - size);
+      render(d);
+    }
+  }).catch(err => {
+    toast('Failed: ' + err, true);
+    btn.disabled = false;
+    btn.textContent = label;
+  });
+}
+
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-m],[data-go],[data-c],[data-p],[data-r],[data-tog],#scan,#scan-apps,#scan-safe,#up,#stop,#copysafe');
+  const t = e.target.closest('[data-m],[data-go],[data-c],[data-p],[data-r],[data-tog],[data-x],#scan,#scan-apps,#scan-safe,#up,#stop,#copysafe');
   if (!t) return;
   if (t.dataset.m) { setTab(t.dataset.m); return; }         // other tabs keep scanning
   if (t.dataset.go) { goFolders(t.dataset.go); return; }
+  if (t.dataset.x) { trashRow(t); return; }
   if (t.dataset.c) {
     navigator.clipboard.writeText(t.dataset.c).then(
       () => { t.textContent = 'Copied'; setTimeout(() => t.textContent = 'Copy', 1200); },

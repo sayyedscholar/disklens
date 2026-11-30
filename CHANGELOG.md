@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0
+
+- The web view has a **Trash** button on folders labelled `safe`. It moves the
+  folder to the Recycle Bin (Windows) or Trash (macOS, Linux), so it can be
+  restored. Scanning and the CLI are still read-only.
+- Guards, enforced on the server, not just hidden in the page: only `safe`
+  folders, never drive roots, your home folder or anything containing it,
+  never links or junctions, never network paths on Windows, nothing over 250
+  characters on Windows. Every path is re-labelled immediately before the move.
+- Refusals come back with a reason, and the page shows it in a toast.
+- Tests for the guards, the trash backends and the HTTP endpoint.
+
 ## 1.0.2
 
 - `--top` and `--min-size` are listed only on the commands that use them, so

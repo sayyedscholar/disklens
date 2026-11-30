@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .. import __version__
 from .. import scan as S
+from .. import trash as T
 from ..rules import SAFE
 
 MAX_ROWS = 400
@@ -166,6 +167,8 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0") or 0)
         except ValueError:
             length = 0
+        if length < 0 or length > 1_000_000:
+            return {}
         try:
             return json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
@@ -218,6 +221,16 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/reveal":
             return self._send(200, {"ok": reveal(body.get("path", ""))})
 
+        if url.path == "/api/trash":
+            paths = body.get("paths")
+            if not isinstance(paths, list) or not paths:
+                return self._send(400, {"error": "no paths given"})
+            try:
+                result = T.trash_many(paths)
+            except ValueError as ex:
+                return self._send(400, {"error": str(ex)})
+            return self._send(200, result)
+
         self._send(404, {"error": "not found"})
 
 
@@ -227,7 +240,7 @@ def serve(port=0, open_browser=True, host="127.0.0.1"):
     port = server.server_address[1]
     ALLOWED_HOSTS.update({"127.0.0.1:%d" % port, "localhost:%d" % port})
     url = "http://127.0.0.1:%d/?t=%s" % (port, TOKEN)
-    print("DiskLens %s web dashboard (read-only, localhost only)." % __version__, flush=True)
+    print("DiskLens %s web dashboard (localhost only)." % __version__, flush=True)
     print("Ctrl+C to stop.\n" + url, flush=True)
     if open_browser:
         webbrowser.open(url)

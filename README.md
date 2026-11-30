@@ -7,13 +7,16 @@
 
 **See where your disk space goes, and what is safe to clean.**
 
-DiskLens is a fast, read-only disk usage tool for Windows, macOS and Linux. It
-shows the biggest folders first, labels each one `safe`, `caution`, `review` or
-`keep`, and tells you *why*. It never deletes anything.
+DiskLens is a fast disk usage tool for Windows, macOS and Linux. It shows the
+biggest folders first, labels each one `safe`, `caution`, `review` or `keep`,
+and tells you *why*. Scanning never touches your files; the optional web view
+can move folders you pick to the Recycle Bin or Trash.
 
 - **Terminal first.** One command, no GUI, no install wizard. JSON for scripts.
-- **Read-only by design.** No delete, no move, no upload. It only stats files.
-- **Zero dependencies.** Pure Python standard library, ~2 500 lines.
+- **Read-only by default.** No delete, no move, no upload while scanning.
+- **Trash, not delete.** The web view's Trash button sends `safe` folders to
+  the Recycle Bin or Trash, where you can put them back.
+- **Zero dependencies.** Pure Python standard library, ~2 900 lines.
 - **All three systems.** Windows, macOS and Linux, x86-64 and ARM64.
 - **Honest labels.** Rules are shown (`disklens rules`), not hidden magic.
 
@@ -33,6 +36,8 @@ Reclaimable  ·  cache, temp and log folders found under your home and temp
   top 5 of 233 folders  ·  raise --top to see more
   Nothing was deleted. Remove these yourself, or let the owning app rebuild them.
 ```
+
+The terminal only reports. To actually clear something, use the web view below.
 
 ## Install
 
@@ -106,7 +111,7 @@ COMMAND
   reclaim        cache, temp and log folders you can clear
   drives         drives and free space
   rules [PATH]   explain the safety labels, or label one path
-  web            browser dashboard on localhost (optional)
+  web            browser dashboard on localhost, with Trash for safe folders
 ```
 
 Every command accepts `--json`, `--no-color` and `--no-progress`. `scan`, `apps`
@@ -128,8 +133,29 @@ disklens reclaim --min-size 0   # include folders under 1 MB too
 disklens apps                   # which app is the space hog
 disklens drives                 # free space per volume
 disklens rules ~/.cache         # why is this labelled safe?
-disklens web                    # visual dashboard in your browser
+disklens web                    # dashboard, with a Trash button
 ```
+
+### Cleaning up in the browser
+
+`disklens web` opens a local dashboard: drives, folders, apps, and the
+reclaimable list. Each `safe` folder gets a **Trash** button next to Reveal and
+Copy. Click it, confirm the path and size, and the folder moves to the
+Recycle Bin (Windows) or Trash (macOS and Linux) — recoverable, not gone.
+
+What the button will not do:
+
+| Refused | Why |
+| --- | --- |
+| `caution`, `review`, `keep` rows | Only `safe` is offered, and the server re-checks |
+| Drive roots, your home folder, anything containing your home | Too easy to lose everything |
+| Symlinks and junctions | They may point at another volume |
+| Network/UNC paths on Windows | Windows deletes those outright instead of recycling |
+| Paths over 250 characters on Windows | The Recycle Bin API cannot take them |
+
+Every path is re-labelled on the server immediately before the move, so a
+stale page cannot delete something that changed since the scan. The terminal
+never deletes anything; cleaning is web-only and per folder.
 
 ### JSON
 
@@ -138,7 +164,7 @@ Every command speaks JSON, so it composes with `jq`, scripts and dashboards:
 ```console
 $ disklens scan . --json
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "path": "C:\\Users\\me\\code\\app",
   "depth": 1,
   "total": 812345678,
@@ -170,7 +196,7 @@ disklens reclaim --json | jq -r '.items[:10][] | "\(.size)\t\(.path)"'
 
 | Label | Meaning | What to do |
 | --- | --- | --- |
-| `safe` | Regenerable cache, temp or log by name and location. | Clear it. Apps rebuild it. |
+| `safe` | Regenerable cache, temp or log by name and location. | Trash it from the web view. Apps rebuild it. |
 | `caution` | Real data: app settings, SDKs, build output, package caches. | Remove it through the app or your build tool. |
 | `review` | Unknown. No rule matched. | Look at it before touching it. |
 | `keep` | OS files, credentials, browser profiles, your documents. | Leave it alone. |
@@ -186,14 +212,20 @@ Anywhere else it is `caution`, because it might be yours.
 
 ## Safety and privacy
 
-- **Nothing is ever deleted or modified.** The whole codebase only calls
-  `scandir`, `stat`, `lstat` and `disk_usage`.
+- **Scanning only reads.** `scan`, `apps`, `reclaim`, `drives` and `rules` call
+  `scandir`, `stat`, `lstat` and `disk_usage` and nothing else.
+- **The only write is Trash, and you press it.** The web view moves a folder to
+  the Recycle Bin or Trash after a confirmation dialog. Nothing is deleted
+  outright, so a mistake is one restore away.
+- **Only `safe` folders, re-checked on the server.** The browser hides the
+  button everywhere else, and the server re-labels each path right before the
+  move, refusing anything that is not `safe` any more.
 - **No network calls.** No telemetry, no update check, no analytics.
 - **The web dashboard is local only.** It binds `127.0.0.1` and every request
   must carry a random token generated per run, so other machines on your
   network cannot reach it.
 - **Links and junctions are never followed**, so a scan cannot escape into
-  another volume or loop forever.
+  another volume or loop forever - and they are never trashed either.
 - **Cloud-only files are skipped** on Windows (OneDrive placeholders are not
   counted as disk usage).
 
@@ -224,6 +256,7 @@ src/disklens/
   cli.py        commands, rendering, progress
   scan.py       sizing and walking (read-only)
   rules.py      the label table
+  trash.py      Recycle Bin / Trash moves (web only)
   util.py       sizes, colours, terminal helpers
   web/          optional local dashboard (server.py + page.html)
 tests/          pytest suite
@@ -234,8 +267,8 @@ packaging/      PyInstaller entry point
 
 ```sh
 # bump the version in pyproject.toml and src/disklens/__init__.py
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 GitHub Actions builds standalone binaries for Windows, macOS (Intel and Apple

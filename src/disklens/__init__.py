@@ -3,5 +3,5 @@
 Read-only by design: DiskLens never deletes, moves or modifies a file.
 """
 
-__version__ = "1.0.2"
+__version__ = "1.1.0"
 __all__ = ["__version__"]

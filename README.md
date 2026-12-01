@@ -13,10 +13,12 @@ and tells you *why*. Scanning never touches your files; the optional web view
 can move folders you pick to the Recycle Bin or Trash.
 
 - **Terminal first.** One command, no GUI, no install wizard. JSON for scripts.
+- **Drill-down tree.** In the web view, click a folder's arrow to open it in
+  place and follow the biggest space hogs down, level by level.
 - **Read-only by default.** No delete, no move, no upload while scanning.
 - **Trash, not delete.** The web view's Trash button sends `safe` folders to
   the Recycle Bin or Trash, where you can put them back.
-- **Zero dependencies.** Pure Python standard library, ~2 900 lines.
+- **Zero dependencies.** Pure Python standard library, ~2 400 lines.
 - **All three systems.** Windows, macOS and Linux, x86-64 and ARM64.
 - **Honest labels.** Rules are shown (`disklens rules`), not hidden magic.
 
@@ -136,6 +138,19 @@ disklens rules ~/.cache         # why is this labelled safe?
 disklens web                    # dashboard, with a Trash button
 ```
 
+### Following the space down
+
+The folder list is a tree. Every folder row has an arrow: click **▸** to open
+that folder in place and see its children, sorted biggest first. Keep clicking
+to walk down until you reach the culprit. Each level shows the folder's size,
+its share of the parent, and a bar compared with its biggest sibling, so the
+largest branch is obvious at a glance.
+
+Children are measured only when you open a folder, so the first list appears
+fast instead of walking every branch up front. Click a folder's **name**
+instead to make it the new root (with an **Up** button to go back), or
+**Reveal** to open it in Explorer or Finder.
+
 ### Cleaning up in the browser
 
 `disklens web` opens a local dashboard: drives, folders, apps, and the
@@ -164,7 +179,7 @@ Every command speaks JSON, so it composes with `jq`, scripts and dashboards:
 ```console
 $ disklens scan . --json
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "path": "C:\\Users\\me\\code\\app",
   "depth": 1,
   "total": 812345678,
@@ -267,8 +282,8 @@ packaging/      PyInstaller entry point
 
 ```sh
 # bump the version in pyproject.toml and src/disklens/__init__.py
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
 GitHub Actions builds standalone binaries for Windows, macOS (Intel and Apple

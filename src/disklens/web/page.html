@@ -65,6 +65,13 @@ button:disabled{opacity:.5;cursor:default}
 .name{min-width:0;overflow-wrap:anywhere}.name b{font-weight:600}
 .name b.drill{cursor:pointer;color:var(--bar)}
 .name b.drill:hover{text-decoration:underline}
+.tw{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-right:2px;border-radius:4px;cursor:pointer;color:var(--mute);font-size:12px;line-height:1;user-select:none;vertical-align:-2px}
+.tw:hover{background:var(--track);color:var(--ink)}
+.tw[aria-expanded=true]{color:var(--bar)}
+.tw.leaf{cursor:default;background:none}
+.pct{color:var(--mute);font-size:12px;font-weight:400;margin-left:6px;font-variant-numeric:tabular-nums}
+.more{color:var(--mute);font-size:11.5px;padding:2px 0 5px 36px}
+.spin.sm{width:9px;height:9px;border-width:1.5px;margin:0}
 .why{display:block;color:var(--mute);font-size:12px}
 .path{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
 .barw{height:8px;background:var(--track);border-radius:4px;overflow:hidden}.barw>i{display:block;height:100%;background:var(--bar)}
@@ -110,7 +117,7 @@ button.danger:hover{background:var(--keep-bg)}
 <button id="copysafe" title="Copy the paths of every safe row">Copy safe paths</button>
 </div>
 <div id="list"><div class="empty">Pick a tab and scan.</div></div>
-<p class="note">Labels come from folder-name and location rules, not from opening files. A folder named "cache" inside your own project can still hold your data. Use Reveal to look before you Trash. Trash only appears on folders labelled <b>safe</b>, and it moves them to the Recycle Bin or Trash, where you can put them back. Sizes are file bytes (1 GB = 1024 MB, like Windows). Links and cloud-only files are not counted.</p>
+<p class="note">Click <b>▸</b> to open a folder in place and follow the space down, or click a folder name to make it the new root. Labels come from folder-name and location rules, not from opening files. A folder named "cache" inside your own project can still hold your data. Use Reveal to look before you Trash. Trash only appears on folders labelled <b>safe</b>, and it moves them to the Recycle Bin or Trash, where you can put them back. Sizes are file bytes (1 GB = 1024 MB, like Windows). Links and cloud-only files are not counted.</p>
 </div></main>
 <div id="toast" hidden></div>
 <script>
@@ -118,6 +125,8 @@ const $ = s => document.querySelector(s);
 const T = new URLSearchParams(location.search).get('t');
 const api = (p, o = {}) => fetch(p + (p.includes('?') ? '&' : '?') + 't=' + T, {...o, headers: {'Content-Type': 'application/json'}}).then(r => r.json());
 let mode = 'folders', path = '', open = new Set(), PLATFORM = '';
+const expanded = new Set();      // folder paths opened in the tree
+const tree = new Map();          // path -> {state, items, more, error}
 const S = {folders: {}, apps: {}, safe: {}};   // per tab: {id, last, timer, running}
 const BTN = {folders: '#scan', apps: '#scan-apps', safe: '#scan-safe'};
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -164,6 +173,7 @@ async function start(p) {
   const body = {mode: m, path: p || path, files: $('#files').checked};
   const r = await api('/api/start', {method: 'POST', body: JSON.stringify(body)});
   if (r.error) { if (mode === m) $('#status').textContent = r.error; return; }
+  if (m === 'folders') { expanded.clear(); tree.clear(); }
   if (m === 'folders') {
     path = body.path;
     localStorage.setItem('disklens:path', path);
@@ -215,18 +225,131 @@ function render(d) {
   $('#disk').textContent = d.disk ? `This volume: ${fmt(d.disk.free)} free of ${fmt(d.disk.total)}.` : '';
   $('#sum').innerHTML = `<div class="sum"><div><b>${fmt(d.total)}</b><span>listed</span></div><div><b style="color:var(--safe)">${fmt(d.safe_total)}</b><span>labelled safe</span></div></div>`;
 
-  let items = d.items || [];
   const q = $('#q').value.trim().toLowerCase();
-  if ($('#onlysafe').checked) items = items.filter(i => i.level === 'safe');
+  const safeOnly = $('#onlysafe').checked;
+
+  if (mode === 'folders') {
+    renderTree(d, q, safeOnly);
+    return;
+  }
+
+  let items = d.items || [];
+  if (safeOnly) items = items.filter(i => i.level === 'safe');
   if (q) items = items.filter(i => (i.name + ' ' + i.path).toLowerCase().includes(q));
 
   if (!items.length) {
-    $('#list').innerHTML = `<div class="empty">${d.done ? (q || $('#onlysafe').checked ? 'Nothing matches the filter.' : 'Nothing to show.') : '<span class="spin"></span>Scanning…'}</div>`;
+    $('#list').innerHTML = `<div class="empty">${d.done ? (q || safeOnly ? 'Nothing matches the filter.' : 'Nothing to show.') : '<span class="spin"></span>Scanning…'}</div>`;
     return;
   }
   const max = Math.max(...items.map(i => i.size)) || 1;
   $('#list').innerHTML = items.map(i => row(i, max)).join('') +
     (d.more ? `<div class="note">${d.more} smaller entries hidden.</div>` : '');
+}
+
+// ---------------------------------------------------------------- folder tree
+function listOf(path) {
+  const e = tree.get(path);
+  return e && e.state === 'done' ? (e.items || []) : [];
+}
+
+function matches(i, q, safeOnly) {
+  if (safeOnly && i.level !== 'safe') return false;
+  return !q || (i.name + ' ' + i.path).toLowerCase().includes(q);
+}
+
+function treeView(nodes) {
+  return (nodes || []).map(n => ({
+    n, kids: n.dir && expanded.has(n.path) ? treeView(listOf(n.path)) : []
+  }));
+}
+
+function filterView(nodes, q, safeOnly) {
+  const out = [];
+  for (const n of nodes || []) {
+    const self = matches(n, q, safeOnly);
+    const inside = n.dir && expanded.has(n.path) ? listOf(n.path) : [];
+    const kids = filterView(inside, q, safeOnly);
+    if (self) out.push({n, kids: safeOnly ? kids : treeView(inside)});
+    else if (kids.length) out.push({n, kids});
+  }
+  return out;
+}
+
+function renderTree(d, q, safeOnly) {
+  const active = !!(q || safeOnly);
+  const view = active ? filterView(d.items || [], q, safeOnly) : treeView(d.items || []);
+  if (!view.length) {
+    $('#list').innerHTML = `<div class="empty">${d.done ? (active ? 'Nothing loaded matches the filter. Open a folder first.' : 'Nothing to show.') : '<span class="spin"></span>Scanning…'}</div>`;
+    return;
+  }
+  $('#list').innerHTML = drawTree(view, 0, 0) +
+    (d.more ? `<div class="note">${d.more} smaller entries hidden.</div>` : '');
+}
+
+function drawTree(view, depth, parentSize) {
+  const sibMax = Math.max(...view.map(v => v.n.size)) || 1;
+  return view.map(v => {
+    let h = treeRow(v.n, depth, sibMax, parentSize);
+    const e = tree.get(v.n.path);
+    if (v.kids.length) h += drawTree(v.kids, depth + 1, v.n.size);
+    else if (e && e.state === 'done' && !(e.items || []).length) {
+      const pad = Math.min(depth, 8) * 12 + 24;
+      h += `<div class="more" style="padding-left:${pad}px">${$('#files').checked ? 'empty' : 'no subfolders'}</div>`;
+    }
+    else if (e && e.more) h += `<div class="more" style="padding-left:${Math.min(depth, 8) * 12 + 24}px">${e.more} smaller entries hidden</div>`;
+    return h;
+  }).join('');
+}
+
+function treeRow(i, depth, sibMax, parentSize) {
+  const isDir = i.dir;
+  const e = tree.get(i.path);
+  const loading = e && e.state === 'loading';
+  const isOpen = expanded.has(i.path);
+  const arrow = isDir
+    ? (loading ? '<span class="spin sm"></span>'
+               : `<b class="tw" data-e="${esc(i.path)}" role="button" tabindex="0" aria-expanded="${isOpen}" title="${isOpen ? 'Collapse this folder' : 'Show what is inside'}">${isOpen ? '&#9662;' : '&#9656;'}</b>`)
+    : '<span class="tw leaf"></span>';
+  const share = parentSize ? `<span class="pct">${Math.round(100 * i.size / parentSize)}% of parent</span>` : '';
+  const nm = isDir
+    ? `<b class="drill" data-p="${esc(i.path)}" title="Scan ${esc(i.path)} as the new root">${esc(i.name)}/</b>${share}`
+    : `<b title="${esc(i.path)}">${esc(i.name)}</b>`;
+  const canTrash = isDir && i.level === 'safe';
+  const acts = `<button data-r="${esc(i.path)}">Reveal</button><button data-c="${esc(i.path)}">Copy</button>` +
+    (canTrash ? `<button class="danger" data-x="${esc(i.path)}" data-s="${i.size}">Trash</button>` : '');
+  return `<div class="item" style="padding-left:${Math.min(depth, 8) * 12}px">
+  <div class="name">${arrow}${nm}<span class="why">${esc(i.reason)}</span></div>
+  <div class="barw"><i style="width:${(100 * i.size / sibMax).toFixed(1)}%"></i></div><div class="size">${fmt(i.size)}</div>
+  <div><span class="badge ${i.level}">${i.level}</span></div><div class="acts">${acts}</div></div>`;
+}
+
+async function expandNode(p) {
+  const known = tree.get(p);
+  if (known && known.state === 'loading') return;
+  const r = await api('/api/expand', {method: 'POST', body: JSON.stringify({path: p, files: $('#files').checked})});
+  if (r.error) {
+    expanded.delete(p);
+    toast(r.error, true);
+    if (mode === 'folders' && S.folders.last) render(S.folders.last);
+    return;
+  }
+  tree.set(p, {state: 'loading', items: []});
+  if (mode === 'folders' && S.folders.last) render(S.folders.last);
+
+  const poll = async () => {
+    const d = await api('/api/job?id=' + r.id);
+    const slot = tree.get(p);
+    if (!slot) return;                       // a new scan replaced the tree
+    if (d.error) { slot.state = 'error'; slot.error = d.error; toast(d.error, true); }
+    else {
+      slot.items = d.items || [];
+      slot.more = d.more || 0;
+      if (d.done) slot.state = 'done';
+    }
+    if (mode === 'folders' && S.folders.last) render(S.folders.last);
+    if (!d.done && !d.error) setTimeout(poll, 700);
+  };
+  poll();
 }
 
 function row(i, max, part) {
@@ -286,13 +409,7 @@ function trashRow(btn) {
       return;
     }
     toast(`Moved to ${bin}: ${fmt(size)}`);
-    const d = S[mode].last;
-    if (d) {
-      d.items = (d.items || []).filter(i => i.path !== p);
-      d.total = Math.max(0, (d.total || 0) - size);
-      d.safe_total = Math.max(0, (d.safe_total || 0) - size);
-      render(d);
-    }
+    dropPath(p, size);
   }).catch(err => {
     toast('Failed: ' + err, true);
     btn.disabled = false;
@@ -300,11 +417,48 @@ function trashRow(btn) {
   });
 }
 
+function under(child, parent) {
+  const c = String(child).replace(/[\\/]+$/, '').toLowerCase();
+  const p = String(parent).replace(/[\\/]+$/, '').toLowerCase();
+  return c !== p && (c.startsWith(p + '\\') || c.startsWith(p + '/'));
+}
+
+function dropPath(p, size) {
+  const lists = [...new Set([S[mode].last && S[mode].last.items,
+                             S.folders.last && S.folders.last.items,
+                             ...[...tree.values()].map(slot => slot.items)])];
+  for (const list of lists) {
+    if (!list) continue;
+    for (const item of list) {                 // shrink the parents that held it
+      if (item.dir && under(p, item.path)) item.size = Math.max(0, item.size - size);
+    }
+    const at = list.findIndex(x => x.path === p);
+    if (at >= 0) list.splice(at, 1);
+  }
+  tree.delete(p);
+  expanded.delete(p);
+  const d = S[mode].last;
+  if (d) {
+    d.total = Math.max(0, (d.total || 0) - size);
+    d.safe_total = Math.max(0, (d.safe_total || 0) - size);
+    render(d);
+  }
+}
+
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-m],[data-go],[data-c],[data-p],[data-r],[data-tog],[data-x],#scan,#scan-apps,#scan-safe,#up,#stop,#copysafe');
+  const t = e.target.closest('[data-m],[data-go],[data-c],[data-p],[data-r],[data-tog],[data-e],[data-x],#scan,#scan-apps,#scan-safe,#up,#stop,#copysafe');
   if (!t) return;
   if (t.dataset.m) { setTab(t.dataset.m); return; }         // other tabs keep scanning
   if (t.dataset.go) { goFolders(t.dataset.go); return; }
+  if (t.dataset.e) {
+    const p = t.dataset.e;
+    if (expanded.has(p)) { expanded.delete(p); render(S.folders.last); return; }
+    expanded.add(p);
+    const slot = tree.get(p);
+    if (slot && slot.state === 'done') { render(S.folders.last); return; }
+    expandNode(p);
+    return;
+  }
   if (t.dataset.x) { trashRow(t); return; }
   if (t.dataset.c) {
     navigator.clipboard.writeText(t.dataset.c).then(
@@ -346,6 +500,12 @@ document.addEventListener('click', e => {
 });
 
 $('#path').addEventListener('keydown', e => { if (e.key === 'Enter') $('#scan').click(); });
+document.addEventListener('keydown', e => {
+  if (e.target.dataset && e.target.dataset.e && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    e.target.click();
+  }
+});
 $('#onlysafe').addEventListener('change', () => { const l = S[mode].last; if (l) render(l); });
 $('#q').addEventListener('input', () => { const l = S[mode].last; if (l) render(l); });
 $('#files').addEventListener('change', () => { if (mode === 'folders' && path) start(path); });

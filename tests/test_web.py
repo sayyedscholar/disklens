@@ -1,6 +1,7 @@
 import json
 import os
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -26,7 +27,8 @@ def web():
 
 
 def get(base, path):
-    with urllib.request.urlopen(base + path + "?t=" + W.TOKEN) as response:
+    sep = "&" if "?" in path else "?"
+    with urllib.request.urlopen(base + path + sep + "t=" + W.TOKEN) as response:
         return response.status, response.read().decode("utf-8")
 
 
@@ -91,3 +93,53 @@ def test_trash_rejects_an_empty_list(web):
     with pytest.raises(urllib.error.HTTPError) as info:
         post(web, "/api/trash", {"paths": []})
     assert info.value.code == 400
+
+
+def wait_for_job(base, job_id, tries=200):
+    for _ in range(tries):
+        _, body = get(base, "/api/job?id=" + job_id)
+        data = json.loads(body)
+        if data.get("done") or data.get("error"):
+            return data
+        time.sleep(0.02)
+    raise AssertionError("job did not finish")
+
+
+def test_expand_lists_one_level_with_sizes(web, tmp_path):
+    root = tmp_path / "root"
+    (root / "big").mkdir(parents=True)
+    (root / "big" / "a.bin").write_bytes(b"x" * 900)
+    (root / "small").mkdir()
+    (root / "small" / "b.bin").write_bytes(b"x" * 100)
+
+    job = post(web, "/api/expand", {"path": str(root)})
+    data = wait_for_job(web, job["id"])
+
+    assert [(i["name"], i["size"], i["dir"]) for i in data["items"]] == [
+        ("big", 900, True),
+        ("small", 100, True),
+    ]
+    assert data["total"] == 1000
+    assert data["mode"] == "expand"
+
+
+def test_expand_refuses_a_file(web, tmp_path):
+    file = tmp_path / "notes.txt"
+    file.write_text("x", encoding="utf-8")
+
+    with pytest.raises(urllib.error.HTTPError) as info:
+        post(web, "/api/expand", {"path": str(file)})
+    assert info.value.code == 400
+
+
+def test_expand_needs_the_token(web, tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    request = urllib.request.Request(
+        web + "/api/expand",
+        data=json.dumps({"path": str(root)}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with pytest.raises(urllib.error.HTTPError) as info:
+        urllib.request.urlopen(request)
+    assert info.value.code == 403

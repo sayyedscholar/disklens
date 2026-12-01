@@ -52,7 +52,7 @@ class Job:
 
     def run(self):
         try:
-            if self.mode == "folders":
+            if self.mode in ("folders", "expand"):
                 self.items = S.scan_dir(self.path, self.sc, depth=1,
                                         include_files=self.include_files, top=None)
             elif self.mode == "apps":
@@ -217,6 +217,17 @@ class Handler(BaseHTTPRequestHandler):
             if job:
                 job.sc.cancelled = True
             return self._send(200, {"ok": bool(job)})
+
+        if url.path == "/api/expand":
+            path = os.path.abspath(os.path.expanduser(body.get("path") or ""))
+            if not os.path.isdir(path):
+                return self._send(400, {"error": "Not a folder: " + path})
+            if S.is_link_path(path):
+                return self._send(400, {"error": "That is a link. DiskLens does not follow links."})
+            job = Job("expand", path, bool(body.get("files")))
+            JOBS[job.id] = job
+            threading.Thread(target=job.run, daemon=True).start()
+            return self._send(200, {"id": job.id})
 
         if url.path == "/api/reveal":
             return self._send(200, {"ok": reveal(body.get("path", ""))})

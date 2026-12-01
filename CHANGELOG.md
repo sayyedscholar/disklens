@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.0
+
+- The web view's folder list is now a **drill-down tree**. Every folder row has
+  a **▸** arrow: click it to open the folder in place, keep clicking to walk
+  down to the biggest space hog. Each level shows the folder's size, its share
+  of the parent and a bar against its biggest sibling.
+- Children are measured only when a folder is opened (`POST /api/expand`), so
+  the first list stays fast. Opening a folder you have already opened is
+  instant; the result is cached for that scan.
+- Clicking a folder's name still makes it the new root, with Up to go back.
+  Files never get a drill arrow or a Trash button.
+- Trashing a nested folder now shrinks its parent and the root total in the
+  tree, so the numbers on screen stay honest.
+- Filters (`Filter`, `safe only`) walk the opened tree and keep matching
+  ancestors as context.
+- Tests for the expand endpoint: one level with sizes, refusing a file, and
+  the token check.
+
 ## 1.1.0
 
 - The web view has a **Trash** button on folders labelled `safe`. It moves the

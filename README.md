@@ -140,11 +140,11 @@ disklens web                    # dashboard, with a Trash button
 
 ### Following the space down
 
-The folder list is a tree. Every folder row has an arrow: click **▸** to open
-that folder in place and see its children, sorted biggest first. Keep clicking
-to walk down until you reach the culprit. Each level shows the folder's size,
-its share of the parent, and a bar compared with its biggest sibling, so the
-largest branch is obvious at a glance.
+The **Folders** tab is a tree. Every folder row has an arrow: click **▸** to
+open that folder in place and see its children, sorted biggest first. Keep
+clicking to walk down until you reach the culprit. Each level shows the
+folder's size, its share of the parent, and a bar compared with its biggest
+sibling, so the largest branch is obvious at a glance.
 
 Children are measured only when you open a folder, so the first list appears
 fast instead of walking every branch up front. Click a folder's **name**
